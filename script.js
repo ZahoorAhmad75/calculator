@@ -40,6 +40,11 @@ function addNumber(value) {
         resultShown = false;
     }
 
+    // NEW CHANGE: "%" ke baad seedha number aaye (jaise 10%5) to usko 10% x 5 samjho
+    if (expression[expression.length - 1] === '%') {
+        expression += '*';
+    }
+
     const last = getLastNumber();
 
     if (value === '.') {
@@ -73,9 +78,24 @@ function addOperator(value) {
     // Sirf "-" likha ho to koi operator nahi lagega
     if (expression === "-") return;
 
+    const lastChar = expression[expression.length - 1];
+
+    // NEW CHANGE: "%" ab percent hai (modulus nahi).
+    // "%" sirf number ke baad lag sakta hai (jaise 50%), operator ke baad nahi
+    if (value === '%') {
+        if (isOperator(lastChar)) return;
+        expression += value;
+        return;
+    }
+
+    // "%" ke baad koi bhi operator seedha lag jaye (jaise 10%+5), replace na ho
+    if (lastChar === '%') {
+        expression += value;
+        return;
+    }
+
     // Agar aakhri character pehle se operator hai to usko naye operator se badal do
     // (jaise "5+" ke baad "*" dabaya to "5*" ban jaye)
-    const lastChar = expression[expression.length - 1];
     if (isOperator(lastChar)) {
         expression = expression.slice(0, -1) + value;
     } else {
@@ -83,18 +103,41 @@ function addOperator(value) {
     }
 }
 
+// NEW CHANGE: percent ko normal calculator ki tarah hisaab me badalna
+//  - 50%        -> 0.5
+//  - 200*10%    -> 200*(10/100) = 20
+//  - 200+10%    -> 200 + (200 ka 10%) = 220
+//  - 200-10%    -> 200 - (200 ka 10%) = 180
+function convertPercent(expr) {
+    const generic = (t) => t.replace(/(\d*\.?\d+)%/g, "($1/100)");
+
+    // "+ number%" ya "- number%" jahan bhi ho (pehli baar se shuru karke), number us se
+    // pehle wale hisaab ka percent hota hai
+    const re = /^(.*?[^+\-*\/%])([+\-])(\d*\.?\d+)%(.*)$/;
+    let m;
+    while ((m = expr.match(re))) {
+        const base = generic(m[1]);          // pehle ka hissa (usme "%" ho to wo bhi badal do)
+        expr = "((" + base + ")" + m[2] + "((" + base + ")*" + m[3] + "/100))" + m[4];
+    }
+
+    // Baqi sab jagah "number%" ko "(number/100)" bana do
+    return generic(expr);
+}
+
 // --- 6. "=" dabane par hisaab karna ---
 function calculate() {
     if (expression === "") return;
 
     // Aakhir mein operator ho (jaise "5+") to usko hata do
-    if (isOperator(expression[expression.length - 1])) {
+    // ("%" ko nahi hatate, kyunke wo percent hai: jaise "50%")
+    const endChar = expression[expression.length - 1];
+    if (isOperator(endChar) && endChar !== '%') {
         expression = expression.slice(0, -1);
     }
     if (expression === "") return;
 
     try {
-        let result = eval(expression);           // hisaab karta hai
+        let result = eval(convertPercent(expression));   // percent badal kar hisaab karta hai
 
         // 5/0 jaise case mein jawab Infinity aata hai, usko error maanein
         if (!isFinite(result)) throw new Error("Invalid result");
@@ -112,9 +155,15 @@ function calculate() {
 }
 
 // --- 7. DEL dabane par: aakhri character mita do ---
+// NEW CHANGE: agar "=" ke baad jawab screen par hai (resultShown = true)
+// to DEL poora jawab saaf kar de, sirf ek digit na hataye.
 function deleteLast() {
-    resultShown = false;
-    expression = expression.slice(0, -1);
+    if (resultShown) {
+        expression = "";          // poora jawab saaf
+        resultShown = false;
+        return;
+    }
+    expression = expression.slice(0, -1);   // warna pehle ki tarah aakhri character
 }
 
 // --- 8. AC dabane par: sab saaf ---
